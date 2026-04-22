@@ -1,49 +1,79 @@
 import cv2
+import pyttsx3
 
-# Load face and eye classifiers
-face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades +
-                                      'haarcascade_frontalface_default.xml')
-eye_cascade = cv2.CascadeClassifier(cv2.data.haarcascades +
-                                     'haarcascade_eye.xml')
+# Initialize voice engine
+engine = pyttsx3.init()
+engine.setProperty('rate', 150)
 
-# Start webcam
 cap = cv2.VideoCapture(0)
 
-eye_closed_frames = 0
-threshold = 20
+# Load cascades
+face_cascade = cv2.CascadeClassifier(
+    cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+)
+eye_cascade = cv2.CascadeClassifier(
+    cv2.data.haarcascades + 'haarcascade_eye.xml'
+)
+
+closed_eyes_frames = 0
+alert_played = False   # To avoid repeated voice alerts
 
 while True:
     ret, frame = cap.read()
-
     if not ret:
         break
 
+    frame = cv2.resize(frame, (800, 500))
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
     faces = face_cascade.detectMultiScale(gray, 1.3, 5)
 
+    status = "Awake"
+    color = (0, 255, 0)
+
     for (x, y, w, h) in faces:
+        face_gray = gray[y:y+h, x:x+w]
 
-        cv2.rectangle(frame, (x, y), (x+w, y+h), (255,0,0), 2)
+        eyes = eye_cascade.detectMultiScale(face_gray)
 
-        roi_gray = gray[y:y+h, x:x+w]
-        roi_color = frame[y:y+h, x:x+w]
-
-        eyes = eye_cascade.detectMultiScale(roi_gray)
+        # Draw face box
+        cv2.rectangle(frame, (x, y+60), (x+w, y+h+60), (255, 0, 0), 2)
 
         if len(eyes) == 0:
-            eye_closed_frames += 1
+            closed_eyes_frames += 1
         else:
-            eye_closed_frames = 0
+            closed_eyes_frames = 0
 
-        for (ex, ey, ew, eh) in eyes:
-            cv2.rectangle(roi_color, (ex, ey), (ex+ew, ey+eh), (0,255,0), 2)
+    # If eyes closed for long → Drowsy
+    if closed_eyes_frames > 15:
+        status = "Drowsy"
+        color = (0, 0, 255)
 
-    if eye_closed_frames > threshold:
-        cv2.putText(frame, "DROWSINESS ALERT!", (100,100),
-                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0,0,255), 3)
+        # 🔊 Voice Alert (ONLY ONCE)
+        if not alert_played:
+            engine.say("Wake up! You are feeling drowsy")
+            engine.runAndWait()
+            alert_played = True
+    else:
+        alert_played = False
 
-    cv2.imshow("Drowsiness Detection", frame)
+    # UI Panel
+    cv2.rectangle(frame, (0, 0), (800, 60), (20, 20, 20), -1)
+    cv2.putText(frame, "Drowsiness Detection System",
+                (180, 40), cv2.FONT_HERSHEY_SIMPLEX,
+                1, (255, 255, 255), 2)
+
+    # Status Box
+    cv2.rectangle(frame, (550, 400), (780, 480), color, -1)
+    cv2.putText(frame, f"Status: {status}",
+                (560, 445), cv2.FONT_HERSHEY_SIMPLEX,
+                0.7, (255, 255, 255), 2)
+
+    cv2.putText(frame, "Press q to Exit",
+                (10, 480), cv2.FONT_HERSHEY_SIMPLEX,
+                0.6, (200, 200, 200), 1)
+
+    cv2.imshow("Drowsiness Detection UI", frame)
 
     if cv2.waitKey(1) & 0xFF == ord('q'):
         break
